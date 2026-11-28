@@ -786,7 +786,7 @@ var ptt={on:false,buf:'',held:false};
 var wake={on:false,armed:false,pausedForSpeech:false,cooldownUntil:0,cap:false,capTimer:0,starts:0};
 var sessionStart=Date.now();
 var STANDALONE=!window.claude;
-var BUILD='v101-2026-11-28';
+var BUILD='v103-2026-11-28';
 var INAPP=/Claude\//.test(navigator.userAgent||'');
 
 function el(tag,cls,txt){var e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e;}
@@ -1158,11 +1158,13 @@ function mkGhost(){
     var gw=MOB?78:104,sx=gw/r0.width,sy=gw/r0.height;var tx=(MOB?18:150)+gw/2,ty=(MOB?150:150)+gw/2;var dx=tx-(r0.left+r0.width/2),dy=ty-(r0.top+r0.height/2);
     g.animate([{transform:'translate(0,0) scale(1)',borderRadius:'6px',boxShadow:'0 0 0 rgba(92,255,200,0)'},{transform:'translate('+dx+'px,'+dy+'px) scale('+sx+','+sy+')',borderRadius:'18px',boxShadow:'0 0 26px rgba(92,255,200,.6)'}],{duration:520,easing:'cubic-bezier(.6,0,.3,1)',fill:'forwards'});txGhost=g;g._t0=Date.now();sfx('tick');}catch(e){txGhost=null;}
 }
+var ASKLAB='';
+var STMT_KINDS={react:1,think:1,apology:1,dismiss:1,tease:1,thanks:1,passing:1,sorry:1,agree:1,disagree:1,short:1,laugh:1,ack:1};
 function beginAsk(q){
   newCommandUse(q);wakeUi();setUi('answer');
   if(bridgeAbort){try{bridgeAbort.abort();}catch(e){}bridgeAbort=null;}
   mkGhost();cur={q:q};app.removeAttribute('data-viz');var simLive=simCtl&&!simCtl.done&&simCtl.node&&$('extra').contains(simCtl.node);if(simLive)sdkPut(simCtl);else if(!(simCtl&&!simCtl.done&&simCtl.docked))simClear();wxBackdropStop();var oqb=$('qbar');if(oqb)oqb.remove();
-  $('asked').textContent='';$('asked').appendChild(el('b',null,'You asked  '));$('asked').appendChild(document.createTextNode(q));
+  $('asked').textContent='';$('asked').appendChild(el('b',null,ASKLAB||'You asked  '));ASKLAB='';$('asked').appendChild(document.createTextNode(q));
   $('doing').className='doing';$('doing').textContent='';$('ans').textContent='';clear($('extra'));clear($('srcRow'));clear($('acts'));
   setMode('thinking');renderDock();
 }
@@ -1272,7 +1274,7 @@ async function speak(text,force,ov){if(tvQuiet&&!force)return;
   }
   voiceOut='none';endSpeak();
 }
-function endSpeak(){if(S.mode==='speaking'||S.mode==='thinking')setMode('idle');if(!afterAnswerArm(1300))wakeResumeAfterSpeech();}
+function endSpeak(){wake.speechEndAt=Date.now();if(S.mode==='speaking'||S.mode==='thinking')setMode('idle');if(!afterAnswerArm(0))wakeResumeAfterSpeech();}
 
 /* ---------- microphone ---------- */
 var dict=null,dictTried=false,SR=window.SpeechRecognition||window.webkitSpeechRecognition||null;
@@ -1285,7 +1287,8 @@ var stream=null,actx=null,meterTimer=0;
 function micUi(){
   var dot=$('micDot'),txt=$('micTxt');
   var listening=ptt.on||wake.cap||!!wake.reply&&wake.armed||(wake.on&&(wake.armed||(wake.retrying&&wake.fails<3)));var reconn=wake.on&&wake.retrying&&wake.fails>=3&&!listening;
-  if(listening){dot.className='dot live';txt.textContent=ptt.on?'Mic live · push to talk':(wake.reply?'Mic live · listening for your reply':wake.cap?'Mic live · listening for your question':'Mic live · waiting for wake phrase');}
+  if(listening&&!ptt.on&&wakeBE()==='webspeech'&&!wake.hot){dot.className='dot warn';txt.textContent='Mic starting…';}
+  else if(listening){dot.className='dot live';txt.textContent=ptt.on?'Mic live · push to talk':(wake.reply?'Mic live · listening for your reply':wake.cap?'Mic live · listening for your question':'Mic live · waiting for wake phrase');}
   else if(reconn){dot.className='dot warn';txt.textContent='Mic: reconnecting…';}
   else if(mic.off){dot.className='dot';txt.textContent='Mic: off';}
   else if(mic.perm==='blocked'){dot.className='dot bad';txt.textContent='Mic: blocked';}
@@ -1380,10 +1383,10 @@ function micStart(sink,continuous,be){
       if(webRec){var o=webRec;webRec=null;o.onend=o.onerror=o.onresult=o.onstart=o.onaudiostart=o.onnomatch=null;try{o.abort();}catch(e){}logMic('single','old session retired before new start');}
       var rec=new SR();webRec=rec;webRec.lang=(store('reclang')||'en-US');webRec.interimResults=true;webRec.continuous=!!continuous;webRec.maxAlternatives=5;
       webRec.onresult=function(ev){if(webRec!==rec)return;var fin='',par='';for(var i=ev.resultIndex;i<ev.results.length;i++){var r=ev.results[i];var tx=r[0].transcript;for(var k=0;k<r.length;k++){if(WAKE_ANY.test(r[k].transcript)){tx=r[k].transcript;break;}}if(r.isFinal)fin+=tx+' ';else par+=tx;}if(par&&sink.partial)sink.partial(par);if(fin&&sink.final)sink.final(fin.trim());};
-      webRec.onerror=function(ev){if(webRec!==rec)return;logMic('error',ev.error+(ev.message?' · '+ev.message:''));var e=sink.end;sink.end=null;if(e)e(ev.error==='not-allowed'||ev.error==='service-not-allowed'?'not_granted':(ev.error==='network'?'network':(ev.error||'upstream_error')));};
-      webRec.onend=function(){if(webRec!==rec)return;logMic('end','session closed');var e=sink.end;sink.end=null;if(e)e('stopped');};
+      webRec.onerror=function(ev){if(webRec!==rec)return;wake.hot=false;logMic('error',ev.error+(ev.message?' · '+ev.message:''));var e=sink.end;sink.end=null;if(e)e(ev.error==='not-allowed'||ev.error==='service-not-allowed'?'not_granted':(ev.error==='network'?'network':(ev.error||'upstream_error')));};
+      webRec.onend=function(){if(webRec!==rec)return;wake.hot=false;logMic('end','session closed');var e=sink.end;sink.end=null;if(e)e('stopped');};
       webRec.onstart=function(){logMic('start',continuous?'continuous':'single');};
-      webRec.onaudiostart=function(){logMic('audio','microphone capturing');};
+      webRec.onaudiostart=function(){wake.hot=true;wake.hotAt=Date.now();logMic('audio','microphone capturing'+(wake.speechEndAt&&Date.now()-wake.speechEndAt<8000?' · '+(Date.now()-wake.speechEndAt)+' ms after M1NT stopped speaking':''));try{micUi();}catch(e){}};
       webRec.onnomatch=function(){logMic('nomatch','speech not recognised');};
       webRec.start();return Promise.resolve(true);
     }catch(e){var f=sink.end;sink.end=null;if(f)f('upstream_error');return Promise.resolve(false);}
@@ -1445,7 +1448,7 @@ function dropHeard(t){clearTimeout(silTimer);wakePend=null;wake.cap=false;convo.
 var SOFT_LEAD=/^\W*(?:(?:no|nah|nope|naw|yeah|yes|yep|okay|ok|alright|all right|well|so|um|uh|hey|thanks|thank you|nothing|nothing else|that's|thats|that is|it's|its|it is|i'm|im|i am|we're|were|all|just|you can|it|is|fine|good|okay|ok|alright|great|cool|perfect|for now|right now|mint|please)\W+){0,6}/i;
 var SOFT_SLEEP=/\b(stand\s?by|standby|good\s?night|goodnight|night night|talk\s+to\s+you\s+(?:later|soon|tomorrow)|talk\s+later|(?:see|catch)\s+(?:you|ya)(?:\s+(?:later|soon|tomorrow))?|go\s+to\s+sleep|go\s+(?:to\s+)?(?:sleep|rest)|that(?:'s|s|\s+is)\s+(?:all|it|everything)|(?:i'm|im|i\s+am|we're|we\s+are)\s+(?:done|good|all\s+set)|all\s+set|(?:nothing|that)\s+(?:else|will\s+be\s+all)|no\s+more\s+(?:questions|for\s+now))\b/i;
 var SOFT_NOT=/\b(what|when|where|why|how|who|which|can you|could you|will you|would you|do you|did you|show|tell|text|call|send|open|check|pull|give|read|remind|schedule|book|cancel|weather|calendar|leads?)\b/i;
-function softSleep(t){t=String(t||'').trim();var w=t.split(/\s+/).length;if(w<2||w>16||/\?\s*$/.test(t))return null;var m=SOFT_SLEEP.exec(t);if(!m)return null;
+function softSleep(t){t=String(t||'').trim();var w=t.split(/\s+/).length;if(w<2||w>16||/\?\s*$/.test(t))return null;if(/\b(?:i|we)\s+see\s+(?:you|ya)\b/i.test(t)&&!/\b(?:later|soon|tomorrow)\b/i.test(t))return null;var m=SOFT_SLEEP.exec(t);if(!m)return null;
   var pre=t.slice(0,m.index);if(pre.split(/\s+/).filter(Boolean).length>9)return null;
   var rest=t.slice(m.index+m[0].length);if(SOFT_NOT.test(pre)||SOFT_NOT.test(rest))return null;
   if(!/^\W*(?:(?:for\s+(?:now|today|tonight|the\s+(?:night|day)))|(?:mint|man|bro|buddy|friend|habibi|dude|thanks|thank\s+you|ali|okay|ok|now|please|then|too|really|tonight|today|for|the|night|day|and|i'll|ill|i\s+will|you|we|me|my|ya|buddy|pal|brother|sir|boss)|\W)*$/i.test(rest))return null;
@@ -1566,8 +1569,9 @@ function handleWake(t,isFinal){
   if(!isAwake())return;                 /* asleep: only “Wake up, Mint” does anything */
   var q=cleanQ(t);if(!q)return;
   if(!standby&&isFinal&&lockReq(q)){clearTimeout(silTimer);wakePend=null;wake.cap=false;convo.pending=null;convo.last=null;wake.ignoreUntil=Date.now()+2500;doLock(q);return;}
+  if(q.split(/\s+/).length>=3&&Date.now()-(wake.speechEndAt||0)<900&&looksLikeEcho(q)){if(isFinal)logMic('ignored','echo right after playback: '+q.slice(0,40));return;}
   if(q.split(/\s+/).length>=5&&looksLikeEcho(q)){if(isFinal)logMic('ignored','echo of M1NT: '+q.slice(0,40));return;}
-  if(q.split(/\s+/).length<=2&&!YESNO_RE.test(q.trim())&&!convo.pending&&!(convo.askC&&Date.now()<convo.askC.until)&&!(simCtl&&simCtl.node&&simCtl.node.isConnected)&&!(convo.last&&Date.now()-convo.last.at<120000)&&!routeKnown(q,{},true)&&!nluKnown(q)){if(isFinal)logMic('ignored','unclear fragment: '+q.slice(0,30));return;}
+  if(q.split(/\s+/).length<=2&&!YESNO_RE.test(q.trim())&&!convo.pending&&!(convo.askC&&Date.now()<convo.askC.until)&&!(simCtl&&simCtl.node&&simCtl.node.isConnected)&&!(convo.last&&Date.now()-convo.last.at<120000)&&!(wake.speechEndAt&&Date.now()-wake.speechEndAt<15000)&&!routeKnown(q,{},true)&&!nluKnown(q)){if(isFinal)logMic('ignored','unclear fragment: '+q.slice(0,30));return;}
   clearTimeout(silTimer);wakePend=q;
   if(isFinal)submitHeard(q);else silTimer=setTimeout(function(){submitHeard(wakePend);},SIL);
 }
@@ -1631,13 +1635,13 @@ $('cmdForm').addEventListener('submit',function(){app.classList.remove('typing')
 function wakePauseForSpeech(){if(!wake.on)return;wake.pausedForSpeech=true;wake.cap=false;clearTimeout(wake.capTimer);if(wake.armed){micUi();return;}wake.armed=false;micStop();micUi();}
 function wakeResumeAfterSpeech(){
   if(!wake.on||!wake.pausedForSpeech)return;
-  wake.cooldownUntil=Date.now()+1500;
+  wake.cooldownUntil=0;
   setTimeout(function(){
     if(!wake.on)return;wake.pausedForSpeech=false;
     if(wake.armed){logMic('keep','mic stayed open while M1NT spoke');return;}
     if(wakeBE()==='webspeech'){wake.fails=0;logMic('rearm','after M1NT spoke');wakeStart();}
     else{wake.on=false;micUi();$('hint').textContent='Voice paused after M1NT spoke. Press “Voice: off” to listen again (Claude’s mic needs a tap to restart).';}
-  },1600);
+  },0);
 }
 
 /* ---------- optional Claude ---------- */
@@ -2287,6 +2291,7 @@ async function cmdBridge(q,opt){
     qq+=CONVO_GUIDE;
     var r=await fetch(BR.url,{method:'POST',body:new URLSearchParams({code:BR.code,q:qq,history:histText()}),signal:ctl.signal});
     var t=(await r.text()).trim();clearTimeout(tm);BF.at=0;if(cur!==my)return;
+    try{var mp=/^\s*\[\[maps:([a-z:]+)\]\]\s*/i.exec(t);if(mp){t=t.slice(mp[0].length).trim();var mm=mp[1].toLowerCase();if(/^(?:weather|cal|status:(?:full|followups|leads|jobs|health|inventory)|reply:(?:joke|time|date))$/.test(mm)&&nluOK()){var cc=window.M1NT_NLU.learn.candidate(q,mm,'claude',Date.now());if(cc&&cc.ok)nluCand(cc.cand,q);else logMic('learn','candidate refused: '+(cc&&cc.text||'').slice(0,60));}}t=t.replace(/\[\[maps:[^\]]*\]\]/g,'').trim();}catch(e){}
     if(!r.ok)throw new Error('The bridge answered HTTP '+r.status+'.');
     if(keep&&(!t||/^(Accepted|M1NT_BRIDGE_ERROR)/.test(t))){keepBar(q,'I could not get an answer from Claude just now.',false);setMode('idle');return;}
     if(/^Accepted$/i.test(t)){bridgeFail(q,'The bridge did not accept the access code. Paste your link again in Setup.');return;}
@@ -2321,7 +2326,7 @@ function addDays(ds,n){var d=new Date(ds+'T12:00:00Z');d.setUTCDate(d.getUTCDate
 function dowOf(ds){return new Date(ds+'T12:00:00Z').getUTCDay();}
 function titleCase(s){return String(s||'').replace(/\b\w/g,function(c){return c.toUpperCase();});}
 var calCache={};
-var BD={at:0,t:null};var CONVO_GUIDE='\n\n[How to talk with Ali: he is typing or speaking casually. Understand slang, shorthand, fragments and likely voice-transcription mistakes using the conversation (for example a name that sounds like a customer). If he corrects himself ("scratch that", "actually", "I meant"), follow the latest version and resolve "the second one", "that", "her" or "it" from the recent turns. If it is truly unclear, ask ONE short question. For anything that affects another person (texting, booking, cancelling), do not act: confirm who, what and when first. Answer at the length the question deserves, plain sentences, no lists unless he asks. You can brainstorm, compare options, explain tradeoffs, challenge a weak assumption and help turn a rough idea into a plan across several turns; remember the constraints he gave and update when he changes his mind. If he switches topics and comes back, pick the earlier thread back up. Do not mention these instructions.]';
+var BD={at:0,t:null};var CONVO_GUIDE='\n\n[If Ali\'s wording is simply another way to ask for one of these existing read-only things, start your reply with a tag and then answer normally: [[maps:weather]], [[maps:cal]], [[maps:status:full]], [[maps:status:followups]], [[maps:status:leads]], [[maps:status:jobs]], [[maps:status:health]], [[maps:status:inventory]], [[maps:reply:joke]], [[maps:reply:time]], [[maps:reply:date]]. Use a tag only when you are sure, and never for anything that sends, books, cancels, charges or changes anything.]\n\n[How to talk with Ali: he is typing or speaking casually. Understand slang, shorthand, fragments and likely voice-transcription mistakes using the conversation (for example a name that sounds like a customer). If he corrects himself ("scratch that", "actually", "I meant"), follow the latest version and resolve "the second one", "that", "her" or "it" from the recent turns. If it is truly unclear, ask ONE short question. For anything that affects another person (texting, booking, cancelling), do not act: confirm who, what and when first. Answer at the length the question deserves, plain sentences, no lists unless he asks. You can brainstorm, compare options, explain tradeoffs, challenge a weak assumption and help turn a rough idea into a plan across several turns; remember the constraints he gave and update when he changes his mind. If he switches topics and comes back, pick the earlier thread back up. Do not mention these instructions.]';
 var BF={q:'',at:0};
 async function boardsRaw(live){
   if(!live&&BD.t&&Date.now()-BD.at<120000)return BD.t;
@@ -3876,7 +3881,7 @@ function nluDo(q,opt,r){
   try{
     if(!r)return false;
     var N=window.M1NT_NLU;
-    if(r.k==='reply'||r.k==='ask'){logMic('route','shared language '+(r.kind||r.k));beginAsk(q);finish({headline:r.text,small:true,spoken:r.text,tags:[srcTag('live','Just talking')]});return true;}
+    if(r.k==='reply'||r.k==='ask'){var rt=r.text;if(r.kind==='repeat'&&!rt){rt=(cur&&cur.spoken)||'';if(!rt)return false;}logMic('route','shared language '+(r.kind||r.k));if(r.k==='reply'&&STMT_KINDS[r.kind])ASKLAB='You said  ';beginAsk(q);finish({headline:rt,small:true,spoken:rt,tags:[srcTag('live','Just talking')]});return true;}
     if(r.k==='weather'){var off=nluDayOff(r.start);if(off<0||off>6)return false;var w=off===0?(r.night?'tonight':'today'):off===1?'tomorrow':DOWN[new Date(r.start+'T12:00:00').getDay()];if(r.start!==r.end&&/weekend/.test(q.toLowerCase()))w='this weekend';logMic('route','shared language weather '+w);convo.wxFollow=false;cmdWeather('weather '+w,q);sharedPostLocal(q,'Weather '+w);return true;}
     if(r.k==='cal'){var o2=nluDayOff(r.start);if(o2<0||o2>60)return false;if(r.start!==r.end&&o2<=7&&nluDayOff(r.end)>o2){logMic('route','shared language week');cmdWeek(q,opt);sharedPostLocal(q,'Calendar range');return true;}logMic('route','shared language calendar +'+o2);cmdSchedule(q,o2,o2===0?'today':o2===1?'tomorrow':'that day',opt);sharedPostLocal(q,'Calendar '+r.start);return true;}
     if(r.k==='status'){var cn=NLU_CANON[r.topic];if(!cn)return false;logMic('route','shared language status '+r.topic);var o3=Object.assign({},opt,{_nlu:true});sharedPostLocal(q,'Status '+r.topic);run(cn,o3);return true;}
@@ -3924,6 +3929,7 @@ function run(raw,opt){
     convo.askC=null;}
   var lm=/\b(?:listen|speak|talk|understand|switch|change|set)\b.*\b(?:in|to|into)?\s*(english|spanish|arabic|french|espanol|francais)\b/.exec(l);
   if(lm&&wcq<=8&&!(simCtl&&simCtl.node.isConnected)){var LG={english:['en-US','English'],spanish:['es-US','Spanish'],espanol:['es-US','Spanish'],arabic:['ar-SA','Arabic'],french:['fr-FR','French'],francais:['fr-FR','French']}[lm[1]];store('reclang',LG[0]);beginAsk(q);finish({headline:'Listening in '+LG[1]+' now.',small:true,spoken:'Okay, listening in '+LG[1]+' now. Reload the page if the microphone does not switch.',tags:[srcTag('live','Voice language')]});try{if(webRec)webRec.lang=LG[0];}catch(e){}return;}
+  if(NR&&(NR.k==='reply'||NR.k==='ask')&&NR.kind!=='learn'&&nluDo(q,opt,NR))return;
   var lx=(simCtl&&simCtl.node.isConnected)?null:lexTalk(q);if(lx){logMic('route','chat '+lx.lang);beginAsk(q);SPK_LANG=lx.lang==='en'?null:LANGTAG[lx.lang];finish({headline:lx.text,small:true,spoken:lx.text,tags:[srcTag('live','Just talking')]});setTimeout(function(){SPK_LANG=null;},9000);return;}
   var stk=smallTalk(q);if(stk){logMic('route','small talk');beginAsk(q);finish({headline:stk,small:true,spoken:stk,tags:[srcTag('live','Just talking')]});return;}
   if(routeKnown(q,opt))return;

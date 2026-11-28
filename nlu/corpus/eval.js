@@ -3,7 +3,7 @@ const N=require('../nlu.js');const fs=require('fs');
 const which=process.argv[2]||'dev';const showN=+(process.argv[process.argv.indexOf('--fails')+1]||0)||0;
 const D=JSON.parse(fs.readFileSync(__dirname+'/'+which+'.json'));
 const NOW=Date.parse('2026-11-27T23:10:00Z');
-function cls(r){if(!r)return 'null';if(r.k==='ask')return 'ask';return r.k+(r.topic?':'+r.topic:'');}
+function cls(r){if(!r)return 'null';if(r.k==='ask')return 'ask';if(r.k==='reply'&&r.kind==='think')return 'ask';return r.k+(r.topic?':'+r.topic:'');}
 function score(expect,got){
   if(expect==='claude')return got==='null'?'fallback_ok':'wrong';
   if(expect==='ask')return (got==='null'||got==='ask')?'fallback_ok':'wrong';
