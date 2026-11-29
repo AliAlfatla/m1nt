@@ -781,7 +781,7 @@ function actsLoose(st,raw,u,ctx,nowMs,opts){ /* passing comments, thinking aloud
  var _Ll=lite(u.fixed);
  var _P=(String(raw||'').toLowerCase()).replace(/[^a-z' ]/g,' ').replace(/\s+/g,' ').trim();
  if(!(st.pendingQ&&st.lastAssistantAt&&nowMs-st.lastAssistantAt<TOPIC_AGE)){
-  if(/^(?:play|put on|queue(?: up)?|shuffle|turn on (?:some )?music)\b/.test(_P))return {k:'reply',kind:'cant',text:nextAct(st,['I cannot play music, '+nm+'. I can do the schedule, weather, leads, or a joke.','No music from me, '+nm+'. Want the schedule or the weather instead?'],_P)};
+  if(/^(?:play|put on|queue(?: up)?|shuffle|turn on (?:some )?music)\b/.test(_P))return {k:'reply',kind:'cant',text:nextAct(st,['I cannot play music, '+nm+'. I can do the schedule, weather, leads, or a joke.','No music from me, '+nm+'. I can pull the schedule or the weather instead.'],_P)};
   if(/^(?:and|but|so|or|then|and then|and also)\b/.test(_P)&&_P.split(' ').length<=4&&/\b(?:you|i|we|the|a|to|for|with|about|and|then)$/.test(_P)&&!/\b(?:sorry|forget|never|nevermind)\b/.test(_P))return {k:'reply',kind:'think',text:nextAct(st,['Go ahead, I am listening.','Take your time, '+nm+'.','Finish the thought, I am here.'],_P)};
  }
  if(isAction(u.c,u.fixed)||isAction(_Ll,u.fixed))return null;
@@ -792,7 +792,7 @@ function actsLoose(st,raw,u,ctx,nowMs,opts){ /* passing comments, thinking aloud
  if(isThink(L,nT)||(function(){var tk=L.split(' ');var hes=0;for(var q=0;q<tk.length;q++){var tq=tk[q].replace(/(.)\1+/g,'$1');if(/^(?:hm+|um+|uh+|er+|erm|mm+|huh|wel|so|like|ok|okay|oh|lol|haha|ha|ah)$/.test(tq)){if(/^(?:hm+|um+|uh+|er+|erm|mm+|huh|wel|so)$/.test(tq))hes++;}else return false;}return hes>0;})())return T('think',['Take your time, '+nm+'.','I am here when you are ready.','Go ahead, I am listening.','No rush.']);
  if(/^(?:and|but|so|or|then|and then|and also)\b/.test(L)&&nT<=4&&/\b(?:you|i|we|the|a|to|for|with|about|and|then)$/.test(L)&&!/\b(?:sorry|forget|never)\b/.test(L))return T('think',['Go ahead, I am listening.','Take your time, '+nm+'.','Finish the thought, I am here.']);
  if(/\b(?:supposed to|should(?: just)?|could(?: just)?|can(?: just)?|just)\s+(?:say|reply|answer|respond)\b/.test(L)&&!/\b(?:text|tell|send|call|email|customer|lead|to [a-z]+ (?:that|about))\b/.test(L)&&nT>=3)return T('passing',['Fair point, '+nm+'. Noted.','Good call, I will keep it simple next time.','Got it, short and simple next time.']);
- if(/^(?:play|put on|queue(?: up)?|shuffle|turn on (?:some )?music)\b/.test(L))return T('cant',['I cannot play music, '+nm+'. I can do the schedule, weather, leads, or a joke.','No music from me, '+nm+'. Want the schedule or the weather instead?']);
+ if(/^(?:play|put on|queue(?: up)?|shuffle|turn on (?:some )?music)\b/.test(L))return T('cant',['I cannot play music, '+nm+'. I can do the schedule, weather, leads, or a joke.','No music from me, '+nm+'. I can pull the schedule or the weather instead.']);
  if(hasLast&&isRepeatReq(L,nT)){var lt=st.lastSub||st.lastA||st.lastAssistant;if(!lt)return {k:'reply',kind:'repeat',text:'',repeatLast:true};return {k:'reply',kind:'repeat',text:String(lt).slice(0,500)};}
  if(hasLast&&isShortReq(L)&&nT<=8){var lw=String(st.lastA||st.lastAssistant).split(/\s+/).length;if(lw<=14)return {k:'reply',kind:'short',text:'That one is already short, '+nm+'.'};return null;}
 if(isApology(L,nT))return T('apology',['No worries, '+nm+'.','All good, '+nm+'.','No problem at all.']);
