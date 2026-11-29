@@ -215,7 +215,7 @@ function deriveFromChat(chat,nowMs){ /* rebuild enough state from owner_chat lin
  lines.forEach(function(l){var p=l.split('|');if(p.length<4)return;var at=+p[0],q=p[2],a=p.slice(3).join('|');if(!at||!q)return;if(nowMs-at>TOPIC_AGE)return;
   var r=understand(q,{nowMs:at},null);
   if(r&&(r.k==='weather'||r.k==='cal'||r.k==='status'||r.k==='reply')){pushTopic(st,q,r,at);}
-  noteAssistant(st,a,at);if(!(r&&r.k==='reply'&&r.kind==='joke'))st.lastKind=r?(r.kind||r.k):'';st.lastQ=q;st.at=at;});
+  noteAssistant(st,a,at);if(!(r&&r.k==='reply'&&r.kind==='joke'))st.lastKind=r?(r.kind||r.k):'';if(r&&r.k==='reply'&&r.kind==='joke'){st.jokeAt=at;st.lastKind='joke';try{noteJoke(st,{k:'reply',kind:'joke',text:a});}catch(e){}}st.lastQ=q;st.at=at;st.lastAt=at;});
  return st;
 }
 function pushTopic(st,q,r,at){
@@ -351,6 +351,7 @@ function actsLayer(st,raw,u,res,ctx,nowMs,opts){
  if(/\b(?:got me|cracked me up|killed me|made me laugh|made my day|had me|hit the spot|i needed that|cracked up|i am dead|im dead|i died|that one hit|that hit|got a laugh|got a chuckle|made me smile|i laughed|i chuckled|i smiled)\b/.test(L)){pos+=2;negator=0;}
  if(/\b(?:not funny|not good|not great|not that good|did not (?:laugh|land|work)|didnt (?:laugh|land|work)|did not get it|dont get it|do not get it|i do not get it|was not good|wasnt good|was not funny|wasnt funny|not very funny|not really funny|not my favorite|nt funny|nt good)\b/.test(L)){neg+=2;pos=0;}
  var more=isMoreReq(L,nT)||A_MORE.test(L)||A_NOW.test(L);
+ if(!more&&inJoke&&nT<=6&&/^(?:no |nope |nah |naw )*(?:not (?:that|this) one|a different one|something different|try (?:another|a different)(?: one)?)$/.test(L))more=true;
  if(isShortReq(L)||/\b(?:rephrase|reword|simpler|explain|elaborate|more detail|in detail|why|how come)\b/.test(L))return null;
  /* mixed: reaction + request for another ("that was a good one, give me another") */
  var m2=L.match(/^(.*?)\b(?:and|but|so|then|now|also)?\s*((?:give me|tell me|hit me with|got|do|try|another|one more|more|again|a different|something else|next one)\b.*)$/);
@@ -362,7 +363,7 @@ function actsLayer(st,raw,u,res,ctx,nowMs,opts){
  if(!tooLong&&(ref||laugh||pos&&nT<=3)){
   if(isQ&&pos&&!neg&&(ref||/\bgood|funny|great\b/.test(L))&&nT<=8)return {k:'reply',kind:'react',text:nextAct(st,['I thought so, '+nm+'.','I liked it. Hope you did too.','I think so. You tell me.','I would say so, but I am biased.'],L)};
   if(!isQ&&(neg&&!negator||pos&&negator)&&nT<=9&&(inJoke||hasLast))return {k:'reply',kind:'react',text:nextAct(st,['Tough crowd. I will work on it, '+nm+'.','Fair. Not every one lands.','Ouch. Noted, I will pick a better one next time.','Fair enough, '+nm+'. They cannot all be winners.'],L)};
-  if(!isQ&&(pos&&!negator&&!neg||laugh)&&nT<=9&&(inJoke||hasLast||laugh))return {k:'reply',kind:'react',text:nextAct(st,['Glad you liked it, '+nm+'.','Glad that landed.','Happy to hear it.','Good, I will keep a few in the tank.','Ha, thanks, '+nm+'.','Glad it got a smile.'],L)};
+  if(!isQ&&(pos&&!negator&&!neg||laugh)&&nT<=9&&(inJoke||hasLast||laugh))return {k:'reply',kind:(!inJoke&&!laugh&&!/\b(?:joke|funny|pun)\b/.test(L))?'ack':'react',text:nextAct(st,(!inJoke&&!laugh&&!/\b(?:joke|funny|pun)\b/.test(L))?['Glad that works, '+nm+'.','Good to hear.','Happy to help.','Great.']:['Glad you liked it, '+nm+'.','Glad that landed.','Happy to hear it.','Good, I will keep a few in the tank.','Ha, thanks, '+nm+'.','Glad it got a smile.'],L)};
  }
   return null;
 }
@@ -386,17 +387,25 @@ function actsLoose(st,raw,u,ctx,nowMs,opts){ /* passing comments, thinking aloud
  var nm=(opts&&opts.name)||'Ali';
  var L=actNorm(u);var nT=L?L.split(' ').length:0;if(!nT||nT>12)return null;
  var _Ll=lite(u.fixed);
+ var _P=(String(raw||'').toLowerCase()).replace(/[^a-z' ]/g,' ').replace(/\s+/g,' ').trim();
+ if(!(st.pendingQ&&st.lastAssistantAt&&nowMs-st.lastAssistantAt<TOPIC_AGE)){
+  if(/^(?:play|put on|queue(?: up)?|shuffle|turn on (?:some )?music)\b/.test(_P))return {k:'reply',kind:'cant',text:nextAct(st,['I cannot play music, '+nm+'. I can do the schedule, weather, leads, or a joke.','No music from me, '+nm+'. Want the schedule or the weather instead?'],_P)};
+  if(/^(?:and|but|so|or|then|and then|and also)\b/.test(_P)&&_P.split(' ').length<=4&&/\b(?:you|i|we|the|a|to|for|with|about|and|then)$/.test(_P)&&!/\b(?:sorry|forget|never|nevermind)\b/.test(_P))return {k:'reply',kind:'think',text:nextAct(st,['Go ahead, I am listening.','Take your time, '+nm+'.','Finish the thought, I am here.'],_P)};
+ }
  if(isAction(u.c,u.fixed)||isAction(_Ll,u.fixed))return null;
  if(/\d{3,}/.test(L))return null;
  var recent=st.lastAt&&nowMs-st.lastAt<10*60000;var hasLast=!!(st.lastA||st.lastAssistant||st.lastKind)&&recent;var inJoke=!!(st.jokeAt&&nowMs-st.jokeAt<10*60000);
  if(st.pendingQ&&st.lastAssistantAt&&nowMs-st.lastAssistantAt<TOPIC_AGE)return null;
  var T=function(kind,pool){return {k:'reply',kind:kind,text:nextAct(st,pool,L)};};
  if(isThink(L,nT)||(function(){var tk=L.split(' ');var hes=0;for(var q=0;q<tk.length;q++){var tq=tk[q].replace(/(.)\1+/g,'$1');if(/^(?:hm+|um+|uh+|er+|erm|mm+|huh|wel|so|like|ok|okay|oh|lol|haha|ha|ah)$/.test(tq)){if(/^(?:hm+|um+|uh+|er+|erm|mm+|huh|wel|so)$/.test(tq))hes++;}else return false;}return hes>0;})())return T('think',['Take your time, '+nm+'.','I am here when you are ready.','Go ahead, I am listening.','No rush.']);
+ if(/^(?:and|but|so|or|then|and then|and also)\b/.test(L)&&nT<=4&&/\b(?:you|i|we|the|a|to|for|with|about|and|then)$/.test(L)&&!/\b(?:sorry|forget|never)\b/.test(L))return T('think',['Go ahead, I am listening.','Take your time, '+nm+'.','Finish the thought, I am here.']);
+ if(/\b(?:supposed to|should(?: just)?|could(?: just)?|can(?: just)?|just)\s+(?:say|reply|answer|respond)\b/.test(L)&&!/\b(?:text|tell|send|call|email|customer|lead|to [a-z]+ (?:that|about))\b/.test(L)&&nT>=3)return T('passing',['Fair point, '+nm+'. Noted.','Good call, I will keep it simple next time.','Got it, short and simple next time.']);
+ if(/^(?:play|put on|queue(?: up)?|shuffle|turn on (?:some )?music)\b/.test(L))return T('cant',['I cannot play music, '+nm+'. I can do the schedule, weather, leads, or a joke.','No music from me, '+nm+'. Want the schedule or the weather instead?']);
  if(hasLast&&isRepeatReq(L,nT)){var lt=st.lastSub||st.lastA||st.lastAssistant;if(!lt)return {k:'reply',kind:'repeat',text:'',repeatLast:true};return {k:'reply',kind:'repeat',text:String(lt).slice(0,500)};}
  if(hasLast&&isShortReq(L)&&nT<=8){var lw=String(st.lastA||st.lastAssistant).split(/\s+/).length;if(lw<=14)return {k:'reply',kind:'short',text:'That one is already short, '+nm+'.'};return null;}
 if(isApology(L,nT))return T('apology',['No worries, '+nm+'.','All good, '+nm+'.','No problem at all.']);
 if(isDismiss(L,nT)){st.topics=[];st.options=null;st.pendingQ=false;st.hint='';return T('dismiss',['No problem, '+nm+'.','Okay, dropped.','Got it, forget it.']);}
- if(/^(?:you are|youre|you re|u r|ur) (?:so |such a |kinda |pretty |really |too )?(?:funny|silly|ridiculous|weird|goofy|crazy|nuts|a nerd|a clown|something else|too much|a mess|something|a character|a trip|a riot|cheeky|sassy)$/.test(L))return T('tease',['I do my best, '+nm+'.','Takes one to know one.','Thank you, I think.','I will take that as a compliment.']);
+ if(/^(?:you are|youre|you re|u r|ur) (?:so |such a |kinda |pretty |really |too )?(?:a )?(?:funny|silly|ridiculous|weird|goofy|crazy|nuts|nerd|a nerd|clown|a clown|something else|too much|a mess|something|a character|a trip|a riot|cheeky|sassy)$/.test(L))return T('tease',['I do my best, '+nm+'.','Takes one to know one.','Thank you, I think.','I will take that as a compliment.']);
  if(/^(?:you are|youre|you re|u r|ur) (?:so |such a |really |pretty |very |a )?(?:smart|helpful|great|good|awesome|amazing|the best|lifesaver|a lifesaver|genius|a genius|clever|sharp|on point|fast|quick|solid|good at this|a pro|a star|a champ|the man|a beast|on it|reliable|the goat)$/.test(L)||/^(?:good|nice|great|solid) (?:bot|job|work|answer|one|call|answers|stuff|response)$/.test(L))return T('thanks',['Thanks, '+nm+'. Happy to help.','Appreciate it, '+nm+'.','Glad to help.','That means a lot, '+nm+'.']);
  if(/^(?:wow|whoa|damn|dang|no way|crazy|wild|insane|unreal|huh|oh wow|oh no|oh man|yikes|ouch|geez|jeez|man|dude|bummer|bruh|that is crazy|that is wild|that is insane|that is nuts|oh really|interesting|that is interesting|good to know|fair point|i see|ah ok|oh ok|okay then|oh|ah|aha|ooh|nice to know|noted|huh interesting|oh interesting|well well|well that is something|that is something|go figure|how about that|well how about that|hot dog|oh snap)$/.test(L)&&hasLast)return T('passing',['Right?','Yeah, it is something.','Noted.','Good to know, '+nm+'.','I hear you.']);
  if(/^(?:really|seriously|is that right|are you sure|you sure|for real|no really|is that true|are you serious)$/.test(L)&&hasLast)return {k:'reply',kind:'passing',text:'That is what I have, '+nm+'. If something looks off, tell me what you expected.'};
@@ -417,6 +426,7 @@ function converse(st,raw,opts){
  /* teaching, undoing and listing learned phrases: handled here so every surface behaves the same. Never an action. */
  var _ud=LEARNAPI.parseUndo(raw);if(_ud){var _u=LEARNAPI.undo(opts.learned||[],_ud.target,nowMs);st.at=nowMs;if(!_u.hit.length)return finish(st,raw,{k:'reply',kind:'learn',text:'I do not have a learned phrase to undo.'},nowMs);return finish(st,raw,{k:'reply',kind:'learn',text:'Done. I forgot '+_u.hit.map(function(e){return '"'+e.k+'"';}).join(' and ')+'.',unlearn:_u.hit.map(function(e){return e.id;})},nowMs);}
  if(LEARNAPI.parseList(raw)){var _a=LEARNAPI.active(opts.learned||[]);st.at=nowMs;return finish(st,raw,{k:'reply',kind:'learn',text:_a.length?'I have learned '+_a.length+': '+_a.slice(-6).map(function(e){return '"'+e.k+'" for '+e.m.replace('status:','').replace('cal','calendar');}).join(', ')+'.':'Nothing learned yet.'},nowMs);}
+ var _wm=/^(?:mint )?(?:what does|what do you mean by|whats|what is|what s) (.{3,40}?) (?:mean|means)$/.exec(norm(raw));if(_wm&&!(st.pendingQ&&st.lastAssistantAt&&nowMs-st.lastAssistantAt<TOPIC_AGE)){var _ax=LEARNAPI.active(opts.learned||[]).filter(function(e){return e.k===_wm[1].trim();});if(_ax.length){var _lab={weather:'the weather',cal:'your calendar','status:followups':'the follow-ups report','status:leads':'the leads report','status:jobs':'the jobs report','status:inventory':'the inventory report','status:health':'the system check','status:full':'the full rundown'}[_ax[_ax.length-1].m]||'what you taught me';st.at=nowMs;return finish(st,raw,{k:'reply',kind:'learn',text:'You taught me that "'+_wm[1].trim()+'" means '+_lab+'.'},nowMs);}}
  var _tc=LEARNAPI.teach(raw,nowMs,opts.learned);if(_tc){st.at=nowMs;var _r={k:'reply',kind:'learn',text:_tc.text};if(_tc.ok)_r.learn=_tc.cand;return finish(st,raw,_r,nowMs);}
  /* a pending question from Claude: bare answers, confirmations and option picks belong to Claude (keeps existing confirmations) */
  if(st.pendingQ&&nowMs-st.lastAssistantAt<TOPIC_AGE&&(CONFIRM.test(L)||isAck(L)||/^(?:no|nope|not yet|cancel|stop|never ?mind|forget it|yes|yep|sure|ok|do it)\b/.test(L)||REFFRAG.test(L)||/\b(?:option|number) [a-d1-4]\b/.test(L))){st.at=nowMs;return finish(st,raw,null,nowMs);}
@@ -517,7 +527,7 @@ var LEARNAPI={
  /* "when I say X I mean the weather" / "remember that X means my calendar" */
  parseTeach:function(raw){
   var n=LEADSTRIP(norm(raw));var m=/^(?:mint )?(?:when(?:ever)? i say|if i say|if i ask|when i ask) (.{3,80}?),? (?:i mean|i want|it means|that means|show me|give me|check|pull up|use|treat it as|answer with|that is|that is the same as)\s+(.{3,80})$/.exec(n)||/^(?:mint )?(?:remember|learn|note|teach (?:you|mint)|please remember|please learn)(?: that| this)? (.{3,80}?) (?:means|mean|is the same as|is another way of saying|is code for|equals) (.{3,80})$/.exec(n);
-  if(!m){var b=/^(?:mint )?(.{3,50}?) (?:means|mean|is the same as|is another way of saying|is code for|equals|is short for) (?:the |my |a )?(.{3,40})$/.exec(n);
+  if(!m){var b=/^(?:mint )?(.{3,50}?)(?: now)? (?:means|mean|is the same as|is another way of saying|is code for|equals|is short for) (?:the |my |a )?(.{3,40})$/.exec(n);
    if(b&&!/^(?:what|how|why|does|do|is|are|who|when|where|which|can|could|should|would|will|if|that|this|it|you|i)\b/.test(b[1])&&b[1].split(' ').length<=5&&LEARNAPI.targetMeaning(b[2],Date.now()))m=b;}
   return m?{phrase:m[1].replace(/^(?:the (?:phrase|words?) )/,'').trim(),target:m[2].trim()}:null;
  },
@@ -555,7 +565,7 @@ var LEARNAPI={
  },
  parseUndo:function(raw){
   var n=LEADSTRIP(norm(raw));
-  if(/^(?:mint )?(?:forget|undo|remove|unlearn|delete) (?:that|the last|the latest) (?:phrase|lesson|one i taught you|wording)$|^(?:mint )?unlearn that$|^(?:mint )?forget what i just taught you$/.test(n))return {target:'last'};
+  if(/^(?:mint )?(?:forget|undo|remove|unlearn|delete) (?:that|this|the|my|the last|the latest|the new) (?:last |latest |new )?(?:phrase|lesson|one i taught you|wording)$|^(?:mint )?unlearn that$|^(?:mint )?forget what i just taught you$/.test(n))return {target:'last'};
   var m=/^(?:mint )?(?:unlearn|forget the phrase|remove the phrase|forget the wording) (.{3,80})$/.exec(n);if(m)return {target:m[1].trim()};
   return null;
  },
